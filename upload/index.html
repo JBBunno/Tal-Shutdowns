@@ -153,12 +153,28 @@
 
     try {
       const base64 = await readAsBase64(f);
-      const res = await fetch(API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids CORS preflight
-        body: JSON.stringify({ site: d.site, action: 'upload', pin: pin, fileName: f.name, base64: base64, statusDate: statusDate })
-      });
-      const data = await res.json();
+      const body = JSON.stringify({ site: d.site, action: 'upload', pin: pin, fileName: f.name, base64: base64, statusDate: statusDate });
+      // Google sometimes turns a request away instantly when the dashboards are busy
+      // ("Failed to fetch", no reply). The upload is a full overwrite, so trying again is safe.
+      const waits = [0, 5000, 10000, 20000, 30000];
+      let data = null, lastErr = null;
+      for (let i = 0; i < waits.length && !data; i++) {
+        if (waits[i]) {
+          setStatus(d.site, 'Server busy – trying again (attempt ' + (i + 1) + ' of ' + waits.length + ')… please keep this page open.', 'busy');
+          await new Promise(r => setTimeout(r, waits[i]));
+        }
+        try {
+          const res = await fetch(API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids CORS preflight
+            body: body
+          });
+          data = await res.json();
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      if (!data) throw lastErr || new Error('No reply from the server');
       if (data.ok) {
         setStatus(d.site, data.message, 'ok');
         fileInput.value = '';
