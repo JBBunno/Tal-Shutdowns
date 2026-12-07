@@ -58,7 +58,7 @@
         },
         {
           "id": "g3",
-          "title": "CRUSHER 3 Telescopic Gantt",
+          "title": "CRUSHER 3",
           "desc": "Interactive WBS Gantt from the live schedule",
           "icon": "gantt",
           "url": "d3/gantt/",
