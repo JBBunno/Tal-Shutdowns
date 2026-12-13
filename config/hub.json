@@ -8,7 +8,7 @@
       "tiles": [
         {
           "id": "d1",
-          "title": "CRUSHER 1  Dashboard",
+          "title": "WK  51 - CGP2   Dashboard",
           "desc": "Shutdown KPIs, S-curve and progress reporting",
           "icon": "chart",
           "url": "d1/",
@@ -40,7 +40,7 @@
       "tiles": [
         {
           "id": "g1",
-          "title": "CRUSHER 1 Gantt",
+          "title": "WK  51 - CGP2  Gantt",
           "desc": "Interactive WBS Gantt from the live schedule",
           "icon": "gantt",
           "url": "d1/gantt/",
@@ -58,7 +58,7 @@
         },
         {
           "id": "g3",
-          "title": "CRUSHER 3",
+          "title": "CRUSHER 3 Gantt",
           "desc": "Interactive WBS Gantt from the live schedule",
           "icon": "gantt",
           "url": "d3/gantt/",
@@ -72,7 +72,7 @@
       "tiles": [
         {
           "id": "tv1",
-          "title": "CRUSHER 1  TV Dashboard",
+          "title": "WK  51 - CGP2   TV Dashboard",
           "desc": "16:9 format for display screens",
           "icon": "live",
           "url": "d1/?tv=1",
