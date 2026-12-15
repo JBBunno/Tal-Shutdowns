@@ -107,6 +107,31 @@
   .hashout{font-family:Consolas,monospace;font-size:11px;word-break:break-all;color:var(--teal);margin-top:8px;min-height:14px}
   .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--amber);color:#1b1203;
     padding:10px 18px;border-radius:30px;z-index:50;font-size:14px}
+  /* ---------- ADMIN: DASHBOARD PANELS ---------- */
+  .pnl-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .pnl-top select{width:auto;min-width:240px}
+  .pnl-show{display:flex;flex-wrap:wrap;gap:6px 16px;margin:4px 0 12px;font-size:13px;color:var(--text)}
+  .pnl-show label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  .pnl-show input,.pnl-card input[type=checkbox]{width:16px;height:16px;accent-color:var(--amber)}
+  .pnl-sub{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:1px;margin:10px 0 4px}
+  .pnl-card{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;background:rgba(13,30,53,.5)}
+  .pnl-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .pnl-head b{flex:1;font-weight:400;font-size:15px}
+  .pnl-ib{background:transparent;border:1px solid var(--line);color:var(--teal);border-radius:6px;padding:3px 9px;cursor:pointer;font-size:13px}
+  .pnl-ib:hover{border-color:var(--teal)}
+  .pnl-ib.del{color:var(--bad)}
+  .pnl-grid{display:grid;grid-template-columns:110px 1fr 110px 1fr;gap:8px;align-items:center;font-size:13px}
+  .pnl-grid>label{color:var(--muted)}
+  .pnl-grid .full{grid-column:2/-1}
+  .pnl-fields{display:flex;flex-wrap:wrap;gap:4px 14px}
+  .pnl-fields label{display:flex;align-items:center;gap:5px;cursor:pointer;color:var(--text)}
+  .pnl-card details{margin-top:10px;font-size:12px;color:var(--muted)}
+  .pnl-card summary{cursor:pointer}
+  .pnl-card textarea{width:100%;min-height:140px;margin-top:6px;font-family:Consolas,monospace;font-size:12px;
+    background:var(--navy);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px}
+  .pnl-msg{font-size:13px;min-height:16px;margin:6px 0}
+  .pnl-empty{color:var(--muted);font-size:13px;padding:8px 0}
+  @media (max-width:700px){ .pnl-grid{grid-template-columns:90px 1fr} .pnl-grid .full{grid-column:2} }
   @media (max-width:700px){
     header .clock{display:none}
     .adm-tile,.adm-colhead{grid-template-columns:24px 1fr}
@@ -192,6 +217,21 @@
 
     <div id="admRows"></div>
 
+    <div class="adm-section" id="pnlSection">
+      <h4>Dashboard panels</h4>
+      <p class="hint">Add, remove or rearrange panels on a dashboard. <b>Preview dashboard</b> opens it in a new tab with
+        your changes (only on this computer). To make them live for everyone, click <b>Copy site JSON</b> and paste it over
+        that dashboard's file in the GitHub repo (e.g. <code>config/d1.json</code>).</p>
+      <div class="pnl-top">
+        <select class="adm-in" id="pnlSite"></select>
+        <button class="btn small" id="pnlPreview">Preview dashboard</button>
+        <button class="btn small" id="pnlCopy">Copy site JSON</button>
+        <button class="btn ghost small" id="pnlReload">Reload from GitHub</button>
+      </div>
+      <div class="pnl-msg" id="pnlMsg"></div>
+      <div id="pnlEditor"></div>
+    </div>
+
     <div class="adm-section">
       <h4>Access code / admin PIN</h4>
       <p class="hint" style="margin-bottom:0">The codes are not stored in this page or on GitHub. To change them, open the
@@ -218,6 +258,7 @@
    ===================================================================== */
 const NS = 'pc_hub_';             // localStorage namespace for this hub's session
 let API = '';
+let CLIENT = null;                // config/client.json (sites list for the panel editor)
 
 /* ---------- icons ---------- */
 const ICONS = {
@@ -269,6 +310,7 @@ async function loadConfig(){
     return r.json();
   }));
   API = client.api;
+  CLIENT = client;
   return hub;
 }
 async function api(body){
@@ -429,12 +471,294 @@ function openAdmin(){
     wrap.appendChild(sec);
   });
   $('adminModal').classList.remove('hidden');
+  pnlInit();
 }
 function collectDraftText(){
   draft.hubTitle=$('admTitle').value.trim();
   draft.subtitle=$('admSub').value.trim();
 }
 
+
+/* ---------- admin: dashboard panels (config/<site>.json) ----------
+   Edits the "panels", "hidePanels" and "tabs" settings that dashboard/index.html reads.
+   Nothing is saved here: Preview stores a draft in this browser only; Copy site JSON
+   gives the full file to paste over config/<site>.json on GitHub. */
+const pnl = { site: null, cfg: null, drafts: {} };
+const P_TABS = [['exec','Executive Summary'],['critical','Critical Works'],['vendor','Vendor Updates'],['field','Field Updates'],['outstanding','Outstanding']];
+const P_BUILTIN = [['kpi','KPI band'],['mw','Maintenance window'],['areas','Shutdown Areas'],['prog','Shutdown Progress'],['scurve','S-Curve']];
+const P_TYPES = [['table','Table'],['chart-bar','Bar chart'],['chart-line','Line chart'],['kpis','Key figures'],['iframe','Embedded page'],['html','Text / HTML']];
+const F = (key, label, fmt, num) => ({ key, label, fmt, num: !!num });
+const P_SOURCES = {
+  'exec-areas': { label:'Executive Summary – areas', source:'exec', path:'areas', labelKey:'name', fields:[
+    F('name','Area'),F('pctComplete','% Work','tag',1),F('targetPct','Target %','pct',1),F('duration','Duration','hrs',1),
+    F('completedWork','Completed','hrs',1),F('totalWork','Total Work','hrs',1),F('remainingWork','Remaining','hrs',1),
+    F('start','Start'),F('forecastFinish','Forecast Finish'),F('hoursToCritical','Hrs to Critical','int',1),F('finishVariance','Finish Var','num',1)] },
+  'gantt': { label:'Shutdown Progress – areas', source:'gantt', path:'areas', labelKey:'name', fields:[
+    F('name','Area'),F('pctComplete','% Complete','tag',1),F('targetPct','Target %','pct',1),F('completed','Completed','hrs',1),F('remaining','Remaining','hrs',1)] },
+  'vendor': { label:'Vendors', source:'vendor', path:'vendors', labelKey:'team', fields:[
+    F('team','Vendor'),F('planned','Planned','hrs',1),F('current','Current','hrs',1),F('actual','Actual','hrs',1),
+    F('targetPct','Target %','pct',1),F('actualPct','Actual %','pct',1),F('variance','Variance','num',1),F('tasks','Tasks','int',1)] },
+  'critical': { label:'Critical works', source:'critical', path:'rows', labelKey:'workOrder', fields:[
+    F('workOrder','WBS / WO'),F('wo','Description'),F('team','Team'),F('start','Start'),F('finish','Finish'),
+    F('pctComplete','%','tag',1),F('totalSlack','Total Slack','num',1)] },
+  'exec-kpis': { label:'Executive Summary – totals', source:'exec', path:'kpis', fields:[
+    F('pctComplete','% Work Complete','pct',1),F('targetPct','Target','pct',1),F('forecastFinish','Forecast Finish'),
+    F('forecastOverrun','Forecast Overrun','hrs',1),F('remainingWorkHours','Remaining Work','hrs',1)] },
+  'action': { label:'Apps Script action (custom)' },
+};
+const pEsc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pType = p => p.type === 'chart' ? (p.chart === 'line' ? 'chart-line' : 'chart-bar') : p.type;
+function pData(p){
+  if (p.action !== undefined) return 'action';
+  for (const k in P_SOURCES){ const s = P_SOURCES[k]; if (s.source && s.source === p.source && s.path === p.path) return k; }
+  return p.source ? 'other' : '';
+}
+function pDataOpts(t){
+  if (t === 'kpis') return ['exec-kpis','action'];
+  if (t === 'iframe' || t === 'html') return [];
+  return ['exec-areas','gantt','vendor','critical','action'];
+}
+function pSlug(txt){
+  const base = (String(txt || 'panel').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'panel').slice(0, 30);
+  const used = new Set([...P_BUILTIN.map(b => b[0]), ...pnl.cfg.panels.map(p => p.id)]);
+  let id = base, n = 2; while (used.has(id)) id = base + '-' + n++;
+  return id;
+}
+function pSetType(p, t){
+  const keep = JSON.parse(JSON.stringify({ id:p.id, tab:p.tab, tabLabel:p.tabLabel, title:p.title, after:p.after, before:p.before, width:p.width, tv:p.tv }));
+  Object.keys(p).forEach(k => delete p[k]); Object.assign(p, keep);
+  if (t.startsWith('chart')) { p.type = 'chart'; p.chart = t === 'chart-line' ? 'line' : 'bar'; } else p.type = t;
+  if (t === 'iframe') { p.src = ''; p.height = 600; }
+  if (t === 'html') p.html = '';
+  const opts = pDataOpts(t); if (opts.length) pSetData(p, opts[0]);
+}
+function pSetData(p, k){
+  ['source','path','action','params','columns','series','labelKey','items','search'].forEach(x => delete p[x]);
+  if (k === 'action') { p.action = ''; return; }
+  const s = P_SOURCES[k], t = pType(p);
+  p.source = s.source; p.path = s.path;
+  const item = f => f.fmt ? { key:f.key, label:f.label, fmt:f.fmt } : { key:f.key, label:f.label };
+  if (t === 'table') p.columns = s.fields.slice(0, 4).map(item);
+  else if (t === 'kpis') p.items = s.fields.slice(0, 3).map(item);
+  else if (t.startsWith('chart')) { p.labelKey = s.labelKey; const n = s.fields.find(f => /remaining|current/i.test(f.key)) || s.fields.find(f => f.fmt === 'hrs') || s.fields.find(f => f.num); p.series = n ? [{ key:n.key, label:n.label }] : []; }
+}
+function pListKey(p){ const t = pType(p); return t === 'table' ? 'columns' : t === 'kpis' ? 'items' : 'series'; }
+function pToggleField(p, s, key, on){
+  const lk = pListKey(p); const list = Array.isArray(p[lk]) ? p[lk] : (p[lk] = []);
+  const kOf = x => typeof x === 'object' ? x.key : x;
+  const i = list.findIndex(x => kOf(x) === key);
+  if (on && i < 0){
+    const f = s.fields.find(f => f.key === key);
+    list.push(f.fmt && lk !== 'series' ? { key, label:f.label, fmt:f.fmt } : { key, label:f.label });
+    const ord = x => s.fields.findIndex(f => f.key === kOf(x));
+    list.sort((a, b) => ord(a) - ord(b));
+  }
+  if (!on && i >= 0) list.splice(i, 1);
+}
+function pSites(){
+  const tiles = ((cfg && cfg.rows) || []).flatMap(r => r.tiles || []);
+  const sites = (CLIENT && Array.isArray(CLIENT.sites)) ? CLIENT.sites : [];
+  return sites.filter(s => /^[a-z0-9_-]+$/i.test(s.site || '')).map(s => {
+    const t = tiles.find(t => t.id === s.site);
+    return { site:s.site, name:((t && t.title) || s.name || s.site).replace(/\s+/g,' ').trim() };
+  });
+}
+function pMsg(txt, bad){ const m = $('pnlMsg'); m.textContent = txt || ''; m.style.color = bad ? 'var(--bad)' : 'var(--muted)'; }
+
+function pnlInit(){
+  const sel = $('pnlSite'), sites = pSites();
+  if (!sites.length){ $('pnlSection').classList.add('hidden'); return; }
+  if (!sel.options.length) sel.innerHTML = sites.map(s => `<option value="${pEsc(s.site)}">${pEsc(s.name)} (${pEsc(s.site)})</option>`).join('');
+  pnlLoad(pnl.site || sites[0].site);
+}
+async function pnlLoad(site){
+  pnl.site = site; $('pnlSite').value = site;
+  if (!pnl.drafts[site]){
+    $('pnlEditor').innerHTML = ''; pMsg('Loading config/' + site + '.json…');
+    try {
+      const r = await fetch('config/' + site + '.json?t=' + Date.now(), { cache:'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      pnl.drafts[site] = await r.json();
+    } catch (e) { pMsg('Could not load config/' + site + '.json (' + e.message + ')', true); return; }
+    if (pnl.site !== site) return;
+  }
+  pnl.cfg = pnl.drafts[site];
+  if (!Array.isArray(pnl.cfg.panels)) pnl.cfg.panels = [];
+  pMsg('');
+  pnlRender();
+}
+function pnlClean(){
+  const c = JSON.parse(JSON.stringify(pnl.cfg));
+  if (!c.panels || !c.panels.length) delete c.panels;
+  if (!c.hidePanels || !c.hidePanels.length) delete c.hidePanels;
+  if (Array.isArray(c.tabs) && !c.tabs.length) delete c.tabs;
+  return c;
+}
+function pnlCheck(){
+  const bad = pnl.cfg.panels.filter(p => (p.action !== undefined && !String(p.action).trim()) || (p.type === 'iframe' && !/^https:\/\//i.test(p.src || '')));
+  return bad.length ? 'Check: ' + bad.map(p => p.title || p.id).join(', ') + ' — needs an action name or an https:// link.' : '';
+}
+function pnlPreview(){
+  if (!pnl.cfg) return;
+  try { localStorage.setItem('pc_dash_preview_' + pnl.site, JSON.stringify(pnlClean())); }
+  catch (e) { pMsg('This browser blocked the preview (storage unavailable).', true); return; }
+  window.open('dashboard/?site=' + encodeURIComponent(pnl.site) + '&preview=1', '_blank', 'noopener');
+  pMsg(pnlCheck() || 'Preview opened in a new tab. Click Preview again after more changes, then refresh that tab.', !!pnlCheck());
+}
+async function pnlCopy(){
+  if (!pnl.cfg) return;
+  const ok = await copyText(JSON.stringify(pnlClean(), null, 2));
+  toast(ok ? 'Copied — paste over config/' + pnl.site + '.json on GitHub' : 'Copy failed — select manually');
+  const w = pnlCheck(); if (w) pMsg(w, true);
+}
+
+function pnlRender(){
+  const c = pnl.cfg, ed = $('pnlEditor');
+  const hide = new Set(Array.isArray(c.hidePanels) ? c.hidePanels : []);
+  const tabList = Array.isArray(c.tabs) && c.tabs.length ? c.tabs : null;
+  const tabOn = id => !tabList || tabList.some(t => (typeof t === 'string' ? t : t && t.id) === id);
+  const customTabs = [...new Map(c.panels.filter(p => !P_TABS.some(t => t[0] === p.tab)).map(p => [p.tab, p.tabLabel || p.tab])).entries()];
+  const tabName = id => (P_TABS.find(t => t[0] === id) || customTabs.find(t => t[0] === id) || [id, id])[1];
+
+  let h = `<div class="pnl-sub">Tabs shown</div><div class="pnl-show">` +
+    P_TABS.map(([id, nm]) => `<label><input type="checkbox" data-tab="${id}" ${tabOn(id) ? 'checked' : ''}> ${nm}</label>`).join('') +
+    `</div><div class="pnl-sub">Built-in Executive Summary panels shown</div><div class="pnl-show">` +
+    P_BUILTIN.map(([id, nm]) => `<label><input type="checkbox" data-bi="${id}" ${hide.has(id) ? '' : 'checked'}> ${nm}</label>`).join('') +
+    `</div><div class="pnl-sub">Added panels</div>`;
+  if (!c.panels.length) h += `<div class="pnl-empty">No added panels on this dashboard yet.</div>`;
+  h += `<div id="pnlCards"></div><button class="btn small" id="pnlAdd">+ Add panel</button>`;
+  ed.innerHTML = h;
+
+  ed.querySelectorAll('[data-tab]').forEach(cb => cb.onchange = () => {
+    const on = P_TABS.map(t => t[0]).filter(id => ed.querySelector(`[data-tab="${id}"]`).checked);
+    if (!on.length){ cb.checked = true; toast('At least one tab must stay on'); return; }
+    const extra = (Array.isArray(c.tabs) ? c.tabs : []).filter(t => !P_TABS.some(b => b[0] === (typeof t === 'string' ? t : t && t.id)));
+    if (on.length === P_TABS.length && !extra.length) delete c.tabs; else c.tabs = [...on, ...extra];
+  });
+  ed.querySelectorAll('[data-bi]').forEach(cb => cb.onchange = () => {
+    const hp = new Set(Array.isArray(c.hidePanels) ? c.hidePanels : []);
+    cb.checked ? hp.delete(cb.dataset.bi) : hp.add(cb.dataset.bi);
+    c.hidePanels = [...hp];
+  });
+  $('pnlAdd').onclick = () => {
+    const p = { id:pSlug('new panel'), tab:'exec', title:'New panel' };
+    pSetType(p, 'table'); c.panels.push(p); pnlRender();
+  };
+
+  const cards = $('pnlCards');
+  c.panels.forEach((p, i) => cards.appendChild(pnlCard(p, i, customTabs, tabName)));
+}
+
+function pnlCard(p, i, customTabs, tabName){
+  const c = pnl.cfg, t = pType(p), dk = pData(p), s = P_SOURCES[dk];
+  const el = document.createElement('div'); el.className = 'pnl-card';
+  const opt = (v, txt, cur) => `<option value="${pEsc(v)}" ${v === cur ? 'selected' : ''}>${pEsc(txt)}</option>`;
+  // position choices: start/end of tab, or after another panel on the same tab
+  const sameTab = c.panels.filter(q => q !== p && q.tab === p.tab).map(q => ['after:' + q.id, 'After "' + (q.title || q.id) + '"']);
+  const posOpts = [['', 'End of tab'], ...(p.tab === 'exec' ? [['before:kpi', 'Top of tab'], ...P_BUILTIN.map(b => ['after:' + b[0], 'After ' + b[1]])] : []), ...sameTab];
+  const posCur = p.after ? 'after:' + p.after : p.before ? 'before:' + p.before : '';
+  if (posCur && !posOpts.some(o => o[0] === posCur)) posOpts.push([posCur, posCur.replace(':', ' ')]);
+  const dataOpts = pDataOpts(t);
+
+  let rows = `
+    <label>Title</label><input class="adm-in" data-f="title" value="${pEsc(p.title)}">
+    <label>Type</label><select class="adm-in" data-f="type">${P_TYPES.map(([v, n]) => opt(v, n, t)).join('')}${P_TYPES.some(x => x[0] === t) ? '' : opt(t, t + ' (custom)', t)}</select>
+    <label>Tab</label><select class="adm-in" data-f="tab">${P_TABS.map(([v, n]) => opt(v, n, p.tab)).join('')}${customTabs.map(([v, n]) => opt(v, n + ' (new tab)', p.tab)).join('')}<option value="__new">+ New tab…</option></select>
+    <label>Position</label><select class="adm-in" data-f="pos">${posOpts.map(([v, n]) => opt(v, n, posCur)).join('')}</select>
+    <label>Width</label><select class="adm-in" data-f="width">${opt('', 'Full width', p.width === 'half' ? 'half' : '')}${opt('half', 'Half width', p.width === 'half' ? 'half' : '')}</select>
+    <label>TV screen</label><label style="color:var(--text);display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="tv" ${p.tv === false ? '' : 'checked'}> Show on TV display</label>`;
+  if (!P_TABS.some(x => x[0] === p.tab))
+    rows += `<label>Tab name</label><input class="adm-in full" data-f="tabLabel" value="${pEsc(p.tabLabel || '')}" placeholder="${pEsc(tabName(p.tab))}">`;
+  if (dataOpts.length){
+    rows += `<label>Data</label><select class="adm-in full" data-f="data">${dataOpts.map(k => opt(k, P_SOURCES[k].label, dk)).join('')}${dk === 'other' ? opt('other', 'Other (see Advanced)', dk) : ''}</select>`;
+    if (dk === 'action'){
+      rows += `<label>Action name</label><input class="adm-in full" data-f="action" value="${pEsc(p.action)}" placeholder="e.g. permits  (the Apps Script must handle ?action=permits)">`;
+      if (t === 'table') rows += `<label>Columns</label><input class="adm-in full" data-f="colsText" value="${pEsc((p.columns || []).map(x => typeof x === 'object' ? x.key : x).join(', '))}" placeholder="Blank = all columns, or e.g. Permit, Status, Owner">`;
+      if (t.startsWith('chart')) rows +=
+        `<label>Label column</label><input class="adm-in" data-f="labelKey" value="${pEsc(p.labelKey ?? '')}" placeholder="e.g. Area">` +
+        `<label>Value columns</label><input class="adm-in" data-f="seriesText" value="${pEsc((p.series || []).map(x => x.key).join(', '))}" placeholder="e.g. Hours, Actual">`;
+    } else if (s && s.fields){
+      const lk = pListKey(p), list = p[lk] || [];
+      const on = k => list.some(x => (typeof x === 'object' ? x.key : x) === k);
+      const fields = t.startsWith('chart') ? s.fields.filter(f => f.num) : s.fields;
+      rows += `<label>${t === 'table' ? 'Columns' : t === 'kpis' ? 'Figures' : 'Bars / lines'}</label><div class="pnl-fields full">` +
+        fields.map(f => `<label><input type="checkbox" data-fld="${f.key}" ${on(f.key) ? 'checked' : ''}> ${pEsc(f.label)}</label>`).join('') + `</div>`;
+    }
+    if (t === 'table') rows += `<label>Search box</label><label style="color:var(--text);display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="search" ${p.search ? 'checked' : ''}> Add a search box</label><span></span><span></span>`;
+  }
+  if (t === 'iframe') rows +=
+    `<label>Page link</label><input class="adm-in" data-f="src" value="${pEsc(p.src)}" placeholder="https://…">` +
+    `<label>Height (px)</label><input class="adm-in" data-f="height" value="${pEsc(p.height ?? 600)}">`;
+  if (t === 'chart-bar') rows += `<label>Direction</label><select class="adm-in full" data-f="horizontal">${opt('', 'Upright bars', p.horizontal ? '1' : '')}${opt('1', 'Sideways bars (good for long names)', p.horizontal ? '1' : '')}</select>`;
+  if (t === 'html') rows += `<label>Text / HTML</label><textarea class="full" data-f="html" style="min-height:80px">${pEsc(p.html)}</textarea>`;
+
+  el.innerHTML = `
+    <div class="pnl-head"><b>${i + 1}. ${pEsc(p.title || p.id)}</b>
+      <button class="pnl-ib" data-act="up" title="Move up" ${i ? '' : 'disabled'}>↑</button>
+      <button class="pnl-ib" data-act="down" title="Move down" ${i < c.panels.length - 1 ? '' : 'disabled'}>↓</button>
+      <button class="pnl-ib del" data-act="del" title="Remove panel">✕</button></div>
+    <div class="pnl-grid">${rows}</div>
+    <details><summary>Advanced (edit this panel's JSON directly)</summary>
+      <textarea data-f="json">${pEsc(JSON.stringify(p, null, 2))}</textarea><div class="pnl-msg"></div></details>`;
+
+  const re = () => pnlRender();
+  const syncJson = () => { const ta = el.querySelector('[data-f="json"]'); if (ta && document.activeElement !== ta) ta.value = JSON.stringify(p, null, 2); };
+  const csv = v => v.split(',').map(x => x.trim()).filter(Boolean);
+  el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+    const a = b.dataset.act;
+    if (a === 'del'){ if (!confirm('Remove the panel "' + (p.title || p.id) + '"?')) return; c.panels.splice(i, 1); }
+    if (a === 'up' && i > 0) [c.panels[i - 1], c.panels[i]] = [c.panels[i], c.panels[i - 1]];
+    if (a === 'down' && i < c.panels.length - 1) [c.panels[i + 1], c.panels[i]] = [c.panels[i], c.panels[i + 1]];
+    re();
+  });
+  el.querySelectorAll('[data-fld]').forEach(cb => cb.onchange = () => { pToggleField(p, s, cb.dataset.fld, cb.checked); syncJson(); });
+  el.querySelectorAll('[data-f]').forEach(inp => {
+    const f = inp.dataset.f;
+    const ev = (inp.tagName === 'SELECT' || inp.type === 'checkbox') ? 'change' : (f === 'json' ? 'change' : 'input');
+    inp.addEventListener(ev, () => {
+      const v = inp.type === 'checkbox' ? inp.checked : inp.value;
+      switch (f){
+        case 'title': p.title = v.trim(); el.querySelector('.pnl-head b').textContent = (i + 1) + '. ' + (p.title || p.id); break;
+        case 'type': pSetType(p, v); return re();
+        case 'tab':
+          if (v === '__new'){
+            const nm = (prompt('Name for the new tab (e.g. Permits):') || '').trim();
+            if (!nm){ inp.value = p.tab; return; }
+            const used = new Set(P_TABS.map(x => x[0]));
+            let id = nm.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tab', n = 2, base = id;
+            while (used.has(id)) id = base + '-' + n++;
+            p.tab = id; p.tabLabel = nm;
+          } else { p.tab = v; if (P_TABS.some(x => x[0] === v)) delete p.tabLabel; }
+          delete p.after; delete p.before; return re();
+        case 'tabLabel': v.trim() ? p.tabLabel = v.trim() : delete p.tabLabel; break;
+        case 'pos': delete p.after; delete p.before; if (v){ const [k, id] = v.split(':'); p[k] = id; } break;
+        case 'width': v ? p.width = v : delete p.width; break;
+        case 'tv': v ? delete p.tv : p.tv = false; break;
+        case 'data': pSetData(p, v); return re();
+        case 'action': p.action = v.trim(); break;
+        case 'colsText': { const l = csv(v); l.length ? p.columns = l : delete p.columns; break; }
+        case 'labelKey': v.trim() ? p.labelKey = v.trim() : delete p.labelKey; break;
+        case 'seriesText': p.series = csv(v).map(k => ({ key:k, label:k })); break;
+        case 'search': v ? p.search = true : delete p.search; break;
+        case 'src': p.src = v.trim(); break;
+        case 'height': { const n = parseInt(v, 10); n > 0 ? p.height = n : delete p.height; break; }
+        case 'horizontal': v ? p.horizontal = true : delete p.horizontal; break;
+        case 'html': p.html = v; break;
+        case 'json': {
+          const msg = inp.nextElementSibling;
+          try {
+            const o = JSON.parse(v);
+            if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('must be a { … } object');
+            if (!/^[a-z0-9_-]+$/i.test(o.id || '') || !/^[a-z0-9_-]+$/i.test(o.tab || '') || !o.type) throw new Error('needs "id", "tab" and "type" (letters, numbers, - or _)');
+            c.panels[i] = o; return re();
+          } catch (e) { msg.style.color = 'var(--bad)'; msg.textContent = 'Not applied: ' + e.message; return; }
+        }
+      }
+      syncJson();
+    });
+  });
+  return el;
+}
 
 /* ---------- wire up ---------- */
 function wire(){
@@ -454,6 +778,12 @@ function wire(){
   $('admPreview').onclick=()=>{collectDraftText();cfg=JSON.parse(JSON.stringify(draft));isPreview=true;
     $('adminModal').classList.add('hidden');render();toast('Preview applied');};
   $('admReset').onclick=()=>{cfg=liveCfg;isPreview=false;$('adminModal').classList.add('hidden');render();toast('Back to live config');};
+  $('pnlSite').onchange=()=>pnlLoad($('pnlSite').value);
+  $('pnlPreview').onclick=pnlPreview;
+  $('pnlCopy').onclick=pnlCopy;
+  $('pnlReload').onclick=()=>{ if(!pnl.site) return;
+    if(!confirm('Discard your panel changes for this dashboard and reload it from GitHub?')) return;
+    delete pnl.drafts[pnl.site]; pnlLoad(pnl.site); };
   $('admCopy').onclick=async()=>{collectDraftText();
     const ok=await copyText(JSON.stringify(draft,null,2));
     toast(ok?'Copied — paste over config/hub.json on GitHub':'Copy failed — select manually');};
