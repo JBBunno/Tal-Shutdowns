@@ -91,19 +91,27 @@
   /* ---------- MODALS ---------- */
   .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:30;display:flex;align-items:flex-start;
     justify-content:center;padding:30px 14px;overflow:auto}
-  .modal .box{width:100%;max-width:860px;background:var(--navy2);border:1px solid var(--line);border-radius:14px;padding:22px}
+  .modal .box{width:100%;max-width:1040px;background:var(--navy2);border:1px solid var(--line);border-radius:14px;padding:22px}
   .modal.narrow .box{max-width:360px;text-align:center}
   .modal h2{margin:0 0 6px;font-weight:300}
   .modal .hint{color:var(--muted);font-size:13px;margin:0 0 16px}
   .adm-section{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
   .adm-section h4{margin:0 0 10px;color:var(--amber);font-weight:400;letter-spacing:1px;text-transform:uppercase;font-size:13px}
-  .adm-tile{display:grid;grid-template-columns:28px 1fr 1fr 2fr 90px;gap:8px;align-items:center;margin-bottom:8px}
+  .adm-tile{display:grid;grid-template-columns:28px 1fr 1fr 1.5fr 92px 92px 96px;gap:8px;align-items:center;margin-bottom:8px}
   .adm-tile input[type=text],.adm-tile select,.adm-in{
     width:100%;padding:8px 9px;border-radius:8px;border:1px solid var(--line);background:var(--navy);color:var(--text);font-size:13px}
   .adm-tile input[type=checkbox]{width:18px;height:18px;accent-color:var(--amber)}
-  .adm-colhead{display:grid;grid-template-columns:28px 1fr 1fr 2fr 90px;gap:8px;color:var(--muted);font-size:11px;
+  .adm-colhead{display:grid;grid-template-columns:28px 1fr 1fr 1.5fr 92px 92px 96px;gap:8px;color:var(--muted);font-size:11px;
     text-transform:uppercase;letter-spacing:1px;margin-bottom:6px}
   .adm-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+  .adm-rowhead{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .adm-rowhead input{flex:1;max-width:360px;color:var(--amber)!important;text-transform:uppercase;letter-spacing:1px}
+  .adm-btns{display:flex;gap:4px;justify-content:flex-end}
+  .adm-ib{background:transparent;border:1px solid var(--line);color:var(--teal);border-radius:6px;padding:4px 8px;cursor:pointer;font-size:13px;line-height:1}
+  .adm-ib:hover:not(:disabled){border-color:var(--teal)}
+  .adm-ib:disabled{opacity:.3;cursor:default}
+  .adm-ib.del{color:var(--bad)}
+  .adm-add{margin-top:4px}
   .hashout{font-family:Consolas,monospace;font-size:11px;word-break:break-all;color:var(--teal);margin-top:8px;min-height:14px}
   .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--amber);color:#1b1203;
     padding:10px 18px;border-radius:30px;z-index:50;font-size:14px}
@@ -204,7 +212,7 @@
 <div id="adminModal" class="modal hidden">
   <div class="box">
     <h2>Hub settings</h2>
-    <p class="hint">Edit tiles, then <b>Preview</b> to check them here. To make changes live for everyone,
+    <p class="hint">Add, edit, reorder or remove sections and tiles, then <b>Preview</b> to check them here. To make changes live for everyone,
       click <b>Copy config.json</b> and paste it over <code>config/hub.json</code> in the GitHub repo (takes up to ~5 min to show).</p>
 
     <div class="adm-section">
@@ -440,38 +448,93 @@ async function checkPin(){
 
 /* ---------- admin panel ---------- */
 let draft=null;
+const ICON_NAMES={chart:'Chart',gantt:'Gantt',live:'Live / TV',doc:'Document',org:'Org chart',upload:'Upload',sheet:'Sheet',link:'Link'};
 function openAdmin(){
   draft=JSON.parse(JSON.stringify(cfg));
+  if(!Array.isArray(draft.rows)) draft.rows=[];
+  draft.rows.forEach(r=>{ if(!Array.isArray(r.tiles)) r.tiles=[]; });
   $('admTitle').value=draft.hubTitle||'';
   $('admSub').value=draft.subtitle||'';
+  renderAdminRows();
+  $('adminModal').classList.remove('hidden');
+  pnlInit();
+}
+function newTileId(){
+  const used=new Set(draft.rows.flatMap(r=>r.tiles.map(t=>t.id)));
+  let n=1; while(used.has('t'+n)) n++; return 't'+n;
+}
+// Sections (rows) and tiles: edit, add, remove, move. Everything writes into `draft`.
+function renderAdminRows(){
   const wrap=$('admRows');wrap.innerHTML='';
+  const ib=(act,txt,title,dis,extra)=>`<button type="button" class="adm-ib ${extra||''}" data-act="${act}" title="${title}" ${dis?'disabled':''}>${txt}</button>`;
   draft.rows.forEach((row,ri)=>{
     const sec=document.createElement('div');sec.className='adm-section';
-    const h=document.createElement('h4');h.textContent=row.name;sec.appendChild(h);
-    const ch=document.createElement('div');ch.className='adm-colhead';
-    ch.innerHTML='<span>On</span><span>Title</span><span>Description</span><span>Link (URL)</span><span>Open as</span>';
-    sec.appendChild(ch);
+    const head=document.createElement('div');head.className='adm-rowhead';
+    head.innerHTML='<input type="text" class="adm-in" data-rk="name" placeholder="Section name">'+
+      ib('rup','↑','Move section up',ri===0)+ib('rdown','↓','Move section down',ri===draft.rows.length-1)+ib('rdel','✕ Section','Remove this section',false,'del');
+    const nm=head.querySelector('[data-rk=name]');nm.value=row.name||'';
+    nm.addEventListener('input',()=>{row.name=nm.value.trim();});
+    head.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
+      const a=b.dataset.act;
+      if(a==='rup') [draft.rows[ri-1],draft.rows[ri]]=[draft.rows[ri],draft.rows[ri-1]];
+      if(a==='rdown') [draft.rows[ri+1],draft.rows[ri]]=[draft.rows[ri],draft.rows[ri+1]];
+      if(a==='rdel'){
+        if(!confirm('Remove the section "'+(row.name||'')+'" and its '+row.tiles.length+' tile(s)?')) return;
+        draft.rows.splice(ri,1);
+      }
+      renderAdminRows();
+    });
+    sec.appendChild(head);
+    if(row.tiles.length){
+      const ch=document.createElement('div');ch.className='adm-colhead';
+      ch.innerHTML='<span>On</span><span>Title</span><span>Description</span><span>Link (URL)</span><span>Open as</span><span>Icon</span><span></span>';
+      sec.appendChild(ch);
+    }
     row.tiles.forEach((t,ti)=>{
       const r=document.createElement('div');r.className='adm-tile';
       r.innerHTML=
-        '<input type="checkbox" data-k="enabled">'+
+        '<input type="checkbox" data-k="enabled" title="Show this tile">'+
         '<input type="text" data-k="title" placeholder="Title">'+
         '<input type="text" class="wide-only" data-k="desc" placeholder="Description">'+
         '<input type="text" class="wide-only" data-k="url" placeholder="https://… (blank = Coming soon)">'+
-        '<select class="wide-only" data-k="open"><option value="tab">New tab</option><option value="frame">In hub</option></select>';
+        '<select class="wide-only" data-k="open"><option value="tab">New tab</option><option value="frame">In hub</option></select>'+
+        '<select class="wide-only" data-k="icon">'+Object.keys(ICONS).map(k=>`<option value="${k}">${ICON_NAMES[k]||k}</option>`).join('')+'</select>'+
+        '<div class="adm-btns wide-only">'+ib('up','↑','Move tile up',ti===0)+ib('down','↓','Move tile down',ti===row.tiles.length-1)+ib('del','✕','Remove tile',false,'del')+'</div>';
       r.querySelectorAll('[data-k]').forEach(inp=>{
         const k=inp.dataset.k;
-        if(inp.type==='checkbox') inp.checked=!!t[k]; else inp.value=t[k]||(k==='open'?'tab':'');
-        inp.addEventListener(inp.type==='checkbox'?'change':'input',()=>{
-          draft.rows[ri].tiles[ti][k]= inp.type==='checkbox'?inp.checked:inp.value.trim();
+        if(inp.type==='checkbox') inp.checked=!!t[k];
+        else inp.value=t[k]||(k==='open'?'tab':k==='icon'?'link':'');
+        inp.addEventListener(inp.type==='checkbox'||inp.tagName==='SELECT'?'change':'input',()=>{
+          t[k]= inp.type==='checkbox'?inp.checked:inp.value.trim();
         });
+      });
+      r.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
+        const a=b.dataset.act;
+        if(a==='up') [row.tiles[ti-1],row.tiles[ti]]=[row.tiles[ti],row.tiles[ti-1]];
+        if(a==='down') [row.tiles[ti+1],row.tiles[ti]]=[row.tiles[ti],row.tiles[ti+1]];
+        if(a==='del'){ if(!confirm('Remove the tile "'+(t.title||'')+'"?')) return; row.tiles.splice(ti,1); }
+        renderAdminRows();
       });
       sec.appendChild(r);
     });
+    const add=document.createElement('button');add.type='button';add.className='btn ghost small adm-add';add.textContent='+ Add tile';
+    add.onclick=()=>{
+      row.tiles.push({id:newTileId(),title:'New tile',desc:'',icon:'link',url:'',enabled:true,open:'tab'});
+      renderAdminRows();
+      const ins=$('admRows').querySelectorAll('.adm-section')[ri].querySelectorAll('[data-k=title]');
+      const last=ins[ins.length-1]; if(last){last.focus();last.select();}
+    };
+    sec.appendChild(add);
     wrap.appendChild(sec);
   });
-  $('adminModal').classList.remove('hidden');
-  pnlInit();
+  const addSec=document.createElement('div');addSec.className='adm-section';
+  addSec.innerHTML='<button type="button" class="btn small">+ Add section</button>';
+  addSec.querySelector('button').onclick=()=>{
+    draft.rows.push({name:'New section',tiles:[{id:newTileId(),title:'New tile',desc:'',icon:'link',url:'',enabled:true,open:'tab'}]});
+    renderAdminRows();
+    const heads=$('admRows').querySelectorAll('[data-rk=name]'); const h=heads[heads.length-1]; if(h){h.focus();h.select();}
+  };
+  wrap.appendChild(addSec);
 }
 function collectDraftText(){
   draft.hubTitle=$('admTitle').value.trim();
