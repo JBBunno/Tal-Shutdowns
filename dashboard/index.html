@@ -269,6 +269,30 @@ html.tv #vendorTable tbody tr{height:38px}
 .sd-msg{font-size:12px;min-height:1em;margin-top:8px}
 .sd-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
+/* ════════ DYNAMIC PANELS (added) ════════
+   Panels and tabs defined in ../config/<site>.json  ("tabs", "panels", "hidePanels")
+   or in DASH_PANELS in the script. Desktop: every tab is a 2-column grid; panels
+   span the full width unless "width":"half". */
+html:not(.tv) .tab-panel.active{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-items:start}
+html:not(.tv) .tab-panel>*{grid-column:1/-1;min-width:0}
+html:not(.tv) .tab-panel>.w-half{grid-column:auto}
+.dyn-msg{font-size:12px;color:var(--muted);padding:6px 0}
+.dyn-msg.dyn-err{color:var(--red)}
+.dyn-kpis{display:flex;flex-wrap:wrap}
+.dyn-kpis .kpi-cell{border-right:1px solid var(--border)}
+.dyn-kpis .kpi-cell:last-child{border-right:none}
+.dyn-kpis .kpi-cell-label{color:var(--muted)}
+.dyn-iframe{width:100%;border:0;border-radius:var(--r);background:var(--coal);display:block}
+.dyn-search{margin-bottom:10px}
+html.tv #tab-exec.active{grid-auto-rows:minmax(160px,auto)}
+html.tv #tab-exec>.dyn-panel{grid-column:1/-1;min-height:0;overflow:auto;scrollbar-width:thin}
+html.tv #tab-exec>.dyn-panel.w-half{grid-column:auto}
+html.tv .dyn-panel{display:flex;flex-direction:column}
+html.tv .dyn-body{flex:1;min-height:0;display:flex;flex-direction:column}
+html.tv .dyn-body .tbl-wrap{flex:1;min-height:0;overflow:auto}
+html.tv .dyn-chart-box{flex:1;min-height:160px;height:auto!important}
+html.tv .dyn-iframe{flex:1;height:auto!important;min-height:300px}
+
 /* ════════ TV / TOUCH-SCREEN MODE  (open with ?tv=1) ════════
    The whole page is laid out on a fixed 1920×1080 "stage" that is scaled to fit
    the screen, so nothing is cut off on any 16:9 display. Lists scroll inside
@@ -343,23 +367,23 @@ html.tv .pd-tile{min-height:84px}
   <button class="btn" onclick="loadAll()">↻ Refresh</button>
 </header>
 <nav>
-  <button class="active" onclick="switchTab('exec',this)">Executive Summary</button>
-  <button onclick="switchTab('critical',this)">Critical Works</button>
-  <button onclick="switchTab('vendor',this)">Vendor Updates</button>
-  <button onclick="switchTab('field',this)">Field Updates</button>
-  <button onclick="switchTab('outstanding',this)">Outstanding</button>
+  <button class="active" data-tab="exec" onclick="switchTab('exec',this)">Executive Summary</button>
+  <button data-tab="critical" onclick="switchTab('critical',this)">Critical Works</button>
+  <button data-tab="vendor" onclick="switchTab('vendor',this)">Vendor Updates</button>
+  <button data-tab="field" onclick="switchTab('field',this)">Field Updates</button>
+  <button data-tab="outstanding" onclick="switchTab('outstanding',this)">Outstanding</button>
 </nav>
 <main>
   <div class="err" id="errBanner"></div>
   <!-- ══ EXECUTIVE SUMMARY ══ -->
   <div id="tab-exec" class="tab-panel active">
     <!-- Name + KPIs -->
-    <div class="name-kpi-band mb12 ex-kpi" id="nameKpiBand">
+    <div class="name-kpi-band mb12 ex-kpi" id="nameKpiBand" data-panel="kpi">
       <div class="shutdown-name-block" id="execShutdownName">SHUTDOWN NAME HERE</div>
       <div class="kpi-band" id="execKpiBand"></div>
     </div>
     <!-- Maintenance Window -->
-    <div class="maint-band mb12 ex-mw">
+    <div class="maint-band mb12 ex-mw" data-panel="mw">
       <div class="maint-title">
         <select id="maintAreaSelect" onchange="renderMaintWindow()" style="
           background:transparent;border:none;color:var(--amber);
@@ -370,12 +394,12 @@ html.tv .pd-tile{min-height:84px}
       <div class="maint-fields" id="maintFields"></div>
     </div>
     <!-- Shutdown Areas Table -->
-    <div class="panel mb12 ex-areas">
+    <div class="panel mb12 ex-areas" data-panel="areas">
       <div class="panel-title">Shutdown Areas</div>
       <div class="tbl-wrap"><table id="areaTable"></table></div>
     </div>
     <!-- Gantt -->
-    <div class="panel mb12 ex-prog">
+    <div class="panel mb12 ex-prog" data-panel="prog">
       <div class="panel-title">Shutdown Progress</div>
       <div class="gantt-legend">
         <span><i style="background:var(--muted)"></i> Start Offset</span>
@@ -387,7 +411,7 @@ html.tv .pd-tile{min-height:84px}
       <div class="gantt-wrap" id="ganttChart"></div>
     </div>
     <!-- S-Curve -->
-    <div class="panel ex-sc">
+    <div class="panel ex-sc" data-panel="scurve">
       <div class="scurve-controls">
         <div class="panel-title" style="margin:0">S-Curve</div>
         <select id="scurveArea" onchange="renderScurve()"></select>
@@ -632,6 +656,7 @@ async function loadAll(quiet) {
     showErr('Error loading data: ' + e.message);
   } finally {
     document.getElementById('overlay').style.display = 'none';
+    dynRefresh();   // dynamic panels load on their own; a failure stays inside its panel
   }
 }
 // ── META ──────────────────────────────────────────────────────
@@ -1373,8 +1398,234 @@ function renderOutstanding() {
     `<thead><tr>${tHead}</tr></thead>` +
     `<tbody>${tBody || `<tr><td colspan="${headers.length + 2}" style="text-align:center;color:var(--muted);padding:20px">All tasks have been updated</td></tr>`}</tbody>`;
 }
+// ══════════════════════════════════════════════════════════════
+// DYNAMIC PANELS
+// Add a panel without touching the code: put it in ../config/<site>.json
+//   "panels": [ { "id":"permits", "tab":"exec", "title":"Open Permits",
+//                 "type":"table", "action":"permits" } ]
+// Panels for EVERY site can go in DASH_PANELS below instead.
+// Panel options (all optional except id / tab / type):
+//   tab       existing tab (exec, critical, vendor, field, outstanding) or a new
+//             one — a new tab is created automatically ("tabLabel" names it)
+//   after / before   id of a panel to sit next to (built-in exec panels:
+//             kpi, mw, areas, prog, scurve). Otherwise added at the end of the tab.
+//   width     "half" = half width (two half panels sit side by side)
+//   tv        false = don't show on the TV (?tv=1) screen
+//   action    GAS action to call (?action=<action>), "params": {k:v} adds query values
+//   source    use data already loaded instead: exec, gantt, scurve, field,
+//             critical, vendor, outdates   ("path" picks a part, e.g. "areas")
+//   type      table | kpis | chart | iframe | html   (or your own — see DASH_PANEL_TYPES)
+// ══════════════════════════════════════════════════════════════
+const DASH_PANELS = [
+  // { id:'areaHrs', tab:'exec', after:'prog', width:'half', title:'Remaining Hours by Area',
+  //   type:'chart', chart:'bar', source:'exec', path:'areas', labelKey:'name',
+  //   series:[{ key:'remainingWork', label:'Remaining hrs' }] },
+];
+const DASH_PANEL_TYPES = {
+  // Rows: GAS returns { headers:[...], rows:[[...]] }  or  { rows:[{...}] }  or an array.
+  // "columns": ["Name","Status"]  or  [{ "key":"pctComplete", "label":"%", "fmt":"pct" }]
+  // fmt: pct | hrs | num | int | tag (coloured %) | text.  "search": true adds a filter box.
+  table(body, data, p) {
+    const { headers, rows } = dynRows(data, p);
+    const cols = dynCols(headers, rows, p);
+    body.innerHTML = (p.search ? `<input type="text" class="dyn-search" autocomplete="off" spellcheck="false" placeholder="Search…">` : '') +
+      `<div class="tbl-wrap"><table></table></div>`;
+    const tbl = body.querySelector('table'), inp = body.querySelector('.dyn-search');
+    const max = p.maxRows || 500;
+    const draw = () => {
+      const q = inp ? inp.value.trim().toLowerCase() : '';
+      const list = q ? rows.filter(r => cols.some(c => String(dynGet(r, c.key, headers) ?? '').toLowerCase().includes(q))) : rows;
+      tbl.innerHTML = `<thead><tr>${cols.map((c, i) => `<th style="text-align:${i ? 'right' : 'left'}">${dEsc(c.label)}</th>`).join('')}</tr></thead><tbody>` +
+        (list.slice(0, max).map(r => '<tr>' + cols.map(c => `<td>${dynFmt(dynGet(r, c.key, headers), c.fmt)}</td>`).join('') + '</tr>').join('') ||
+          `<tr><td colspan="${cols.length || 1}" style="text-align:center;color:var(--muted);padding:20px">No data</td></tr>`) + '</tbody>';
+    };
+    if (inp) inp.addEventListener('input', draw);
+    draw();
+    if (TV) tvAutoScroll(body.querySelector('.tbl-wrap'));
+  },
+  // GAS returns { kpis:[{ label, value, unit, color }] }  or  { "Label": value, … }
+  // or set "items": [{ "label":"Remaining", "key":"remainingWorkHours", "fmt":"hrs", "color":"amber" }]
+  kpis(body, data, p) {
+    let items;
+    if (Array.isArray(p.items)) items = p.items.map(it => ({ label: it.label || it.key, value: dynGet(data, it.key), fmt: it.fmt, unit: it.unit, color: it.color }));
+    else if (Array.isArray(data && data.kpis)) items = data.kpis;
+    else if (Array.isArray(data)) items = data;
+    else items = Object.keys(data || {}).filter(k => typeof data[k] !== 'object').map(k => ({ label: k, value: data[k] }));
+    const col = c => c ? `style="color:${/^(green|amber|red|blue)$/.test(c) ? 'var(--' + c + ')' : dEsc(c)}"` : '';
+    body.innerHTML = `<div class="dyn-kpis">${items.map(it => `<div class="kpi-cell">
+        <div class="kpi-cell-label">${dEsc(it.label)}</div>
+        <div class="kpi-cell-value" ${col(it.color)}>${dynFmt(it.value, it.fmt)}${it.unit ? ' <span style="font-size:13px">' + dEsc(it.unit) + '</span>' : ''}</div>
+      </div>`).join('') || '<div class="dyn-msg">No data</div>'}</div>`;
+  },
+  // "chart": "bar" | "line", "labelKey": "name", "series": [{ "key":"remainingWork", "label":"Remaining", "color":"#4b8ef5" }]
+  // "horizontal": true for sideways bars, "height": 260
+  chart(body, data, p) {
+    const { headers, rows } = dynRows(data, p);
+    const palette = ['#4b8ef5', '#2dcc8a', '#f5a623', '#e05555', '#9b7bf5', '#0d7a8a'];
+    const series = (p.series && p.series.length) ? p.series : dynCols(headers, rows, p).slice(1).map(c => ({ key: c.key, label: c.label }));
+    const labelKey = p.labelKey != null ? p.labelKey : (headers ? headers[0] : Object.keys(rows[0] || {})[0]);
+    body.innerHTML = `<div class="dyn-chart-box" style="position:relative;height:${p.height || 260}px"><canvas></canvas></div>`;
+    if (body._chart) body._chart.destroy();
+    body._chart = new Chart(body.querySelector('canvas').getContext('2d'), {
+      type: p.chart === 'line' ? 'line' : 'bar',
+      data: {
+        labels: rows.map(r => dynGet(r, labelKey, headers)),
+        datasets: series.map((s, i) => {
+          const c = s.color || palette[i % palette.length];
+          return { label: s.label || s.key, data: rows.map(r => parseFloat(dynGet(r, s.key, headers)) || 0),
+            backgroundColor: p.chart === 'line' ? 'transparent' : c + 'cc', borderColor: c, borderWidth: p.chart === 'line' ? 2 : 0,
+            pointRadius: 0, tension: 0.3 };
+        }),
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, indexAxis: p.horizontal ? 'y' : 'x',
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: series.length > 1, labels: { color: '#b8c9e0', font: { size: 11 * FS } } },
+          tooltip: { backgroundColor: '#1c2330', borderColor: '#2a3444', borderWidth: 1, titleColor: '#b8c9e0', bodyColor: '#b8c9e0' },
+        },
+        scales: {
+          x: { ticks: { color: '#4d6080', font: { size: 10 * FS } }, grid: { color: 'rgba(42,52,68,.4)' } },
+          y: { ticks: { color: '#4d6080', font: { size: 10 * FS } }, grid: { color: 'rgba(42,52,68,.4)' }, beginAtZero: true },
+        },
+      },
+    });
+  },
+  // "src": "https://…", "height": 600   (no action/source needed)
+  iframe(body, data, p) {
+    if (body.querySelector('iframe')) return;               // don't reload on every refresh
+    if (!/^https:\/\//i.test(p.src || '')) { body.innerHTML = '<div class="dyn-msg dyn-err">iframe panel needs an https:// "src"</div>'; return; }
+    body.innerHTML = `<iframe class="dyn-iframe" style="height:${p.height || 600}px" src="${dEsc(p.src)}" loading="lazy"></iframe>`;
+  },
+  // "html": "<b>Any static HTML</b>"  (from your own config only)
+  html(body, data, p) { body.innerHTML = p.html || ''; },
+};
+
+let _dynPanels = null;
+function dEsc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function dynGet(obj, key, headers) {
+  if (obj == null || key == null || key === '') return obj;
+  if (Array.isArray(obj)) {
+    if (typeof key === 'number') return obj[key];
+    const i = headers ? headers.indexOf(key) : -1;
+    return i >= 0 ? obj[i] : (/^\d+$/.test(key) ? obj[+key] : undefined);
+  }
+  return String(key).split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
+}
+function dynRows(data, p) {
+  const d = p.path ? dynGet(data, p.path) : data;
+  if (Array.isArray(d)) return { headers: null, rows: d };
+  if (d && Array.isArray(d.rows)) return { headers: Array.isArray(d.headers) ? d.headers : null, rows: d.rows };
+  return { headers: null, rows: [] };
+}
+function dynCols(headers, rows, p) {
+  if (Array.isArray(p.columns) && p.columns.length)
+    return p.columns.map(c => typeof c === 'object' ? { key: c.key, label: c.label || c.key, fmt: c.fmt } : { key: c, label: c });
+  if (headers) return headers.map(h => ({ key: h, label: h }));
+  const first = rows.find(r => r && typeof r === 'object' && !Array.isArray(r));
+  if (first) return Object.keys(first).filter(k => typeof first[k] !== 'object' || first[k] === null).map(k => ({ key: k, label: k }));
+  return (rows[0] || []).map((_, i) => ({ key: i, label: 'Col ' + (i + 1) }));
+}
+function dynFmt(v, fmt) {
+  if (v === null || v === undefined || v === '') return '—';
+  const n = typeof v === 'number' ? v : parseFloat(String(v).replace('%', ''));
+  switch (fmt) {
+    case 'pct': return isNaN(n) ? dEsc(v) : fmtN1(n) + '%';
+    case 'hrs': return isNaN(n) ? dEsc(v) : fmtN1(n) + ' h';
+    case 'num': return isNaN(n) ? dEsc(v) : fmtN1(n);
+    case 'int': return isNaN(n) ? dEsc(v) : fmtN0(n);
+    case 'tag': return isNaN(n) ? dEsc(v) : `<span class="tag ${n >= 100 ? 'tag-green' : n > 0 ? 'tag-amber' : 'tag-red'}">${fmtN0(n)}%</span>`;
+    case 'text': return dEsc(v);
+  }
+  return (typeof v === 'number' && !Number.isInteger(v)) ? fmtN1(v) : dEsc(v);
+}
+function dynSourceData(name) {
+  return ({ exec: _exec, gantt: _gantt, scurve: _scurve, field: _field, critical: _critical, vendor: _vendor, outdates: _outDates })[name];
+}
+// Build tabs + panels once, after the site config has loaded.
+function dynSetup() {
+  if (_dynPanels) return;
+  const cfg = SITE_CFG || {};
+  const okId = s => /^[a-z0-9_-]+$/i.test(String(s || ''));
+  _dynPanels = [...DASH_PANELS, ...(Array.isArray(cfg.panels) ? cfg.panels : [])]
+    .filter(p => p && okId(p.id) && okId(p.tab) && !(TV && p.tv === false));
+  const nav = document.querySelector('nav'), main = document.querySelector('main');
+  const btnOf = id => nav.querySelector(`button[data-tab="${id}"]`);
+  const nice = id => String(id).replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  const ensureTab = (id, label) => {
+    if (!document.getElementById('tab-' + id)) {
+      const el = document.createElement('div'); el.id = 'tab-' + id; el.className = 'tab-panel'; main.appendChild(el);
+    }
+    let b = btnOf(id);
+    if (!b) {
+      b = document.createElement('button'); b.dataset.tab = id; b.textContent = label || nice(id);
+      b.addEventListener('click', function () { switchTab(id, this); });
+      nav.appendChild(b);
+    } else if (label) b.textContent = label;
+    return b;
+  };
+  // Tab order / visibility:  "tabs": ["exec", "field", { "id":"permits", "label":"Permits" }]
+  if (Array.isArray(cfg.tabs) && cfg.tabs.length) {
+    const defs = cfg.tabs.map(t => typeof t === 'string' ? { id: t } : t).filter(t => t && okId(t.id));
+    const keep = new Set(defs.map(t => t.id));
+    nav.querySelectorAll('button[data-tab]').forEach(b => { if (!keep.has(b.dataset.tab)) b.style.display = 'none'; });
+    defs.forEach(t => nav.appendChild(ensureTab(t.id, t.label)));
+  }
+  _dynPanels.forEach(p => {
+    ensureTab(p.tab, p.tabLabel);
+    const tab = document.getElementById('tab-' + p.tab);
+    const el = document.createElement('div');
+    el.className = 'panel mb12 dyn-panel' + (p.width === 'half' ? ' w-half' : '');
+    el.dataset.panel = p.id;
+    el.innerHTML = (p.title ? `<div class="panel-title">${dEsc(p.title)}</div>` : '') + '<div class="dyn-body"><div class="dyn-msg">Loading…</div></div>';
+    const ref = p.after || p.before ? tab.querySelector(`[data-panel="${p.after || p.before}"]`) : null;
+    if (ref && p.after) ref.after(el); else if (ref) ref.before(el); else tab.appendChild(el);
+  });
+  // Hide built-in or custom panels:  "hidePanels": ["scurve"]
+  (Array.isArray(cfg.hidePanels) ? cfg.hidePanels : []).forEach(id => {
+    document.querySelectorAll(`[data-panel="${okId(id) ? id : '_'}"]`).forEach(el => el.style.display = 'none');
+  });
+  // If the open tab was hidden, open the first visible one
+  const active = nav.querySelector('button.active');
+  if (!active || active.style.display === 'none') {
+    const first = [...nav.querySelectorAll('button[data-tab]')].find(b => b.style.display !== 'none');
+    if (first) switchTab(first.dataset.tab, first);
+  }
+}
+// Fetch each action once (shared by panels that use the same one) and draw.
+async function dynRefresh() {
+  if (!_dynPanels || !_dynPanels.length) return;
+  const qs = p => Object.entries(p.params || {}).map(([k, v]) => '&' + encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('');
+  const calls = {};
+  _dynPanels.forEach(p => {
+    if (!p.action) return;
+    const key = p.action + qs(p);
+    if (!calls[key]) calls[key] = gas(encodeURIComponent(p.action), qs(p)).then(d => ({ d }), e => ({ e: e.message }));
+  });
+  _dynPanels.forEach(async p => {
+    const body = document.querySelector(`[data-panel="${p.id}"] .dyn-body`);
+    if (!body) return;
+    const draw = DASH_PANEL_TYPES[p.type];
+    if (!draw) { body.innerHTML = `<div class="dyn-msg dyn-err">Unknown panel type "${dEsc(p.type)}"</div>`; return; }
+    try {
+      let data = null;
+      if (p.action) {
+        const r = await calls[p.action + qs(p)];
+        if (r.e) { body.innerHTML = `<div class="dyn-msg dyn-err">Could not load (${dEsc(r.e)}). The rest of the dashboard is unaffected.</div>`; return; }
+        data = r.d;
+      } else if (p.source) {
+        data = dynSourceData(p.source);
+        if (data == null) { body.innerHTML = '<div class="dyn-msg">No data</div>'; return; }
+      }
+      draw(body, data, p);
+      if (TV && p.tab === 'exec') tvAutoScroll(body.closest('.dyn-panel'));
+    } catch (e) {
+      body.innerHTML = `<div class="dyn-msg dyn-err">Panel error: ${dEsc(e.message)}</div>`;
+    }
+  });
+}
 // ── BOOT ──────────────────────────────────────────────────────
-loadSiteConfig().then(() => loadAll()).catch(e => showErr(e.message));
+loadSiteConfig().then(() => { dynSetup(); return loadAll(); }).catch(e => showErr(e.message));
 </script>
 
 <!-- ══ PACKAGE DRILL-DOWN POP-UP (added — self-contained) ══ -->
