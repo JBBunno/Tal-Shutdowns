@@ -540,11 +540,28 @@ async function loadSiteConfig() {
   const r = await fetch('../config/' + SITE + '.json?t=' + Date.now());
   if (!r.ok) throw new Error('No configuration found for dashboard "' + SITE + '".');
   SITE_CFG = await r.json();
+  // Preview from Hub settings (?preview=1): use the draft panel settings saved by the hub
+  // in this browser. The API URL always comes from the live config file.
+  if (/[?&]preview=1(&|$)/.test(location.search)) {
+    try {
+      const pv = JSON.parse(localStorage.getItem('pc_dash_preview_' + SITE) || 'null');
+      if (pv && typeof pv === 'object') {
+        SITE_CFG = Object.assign({}, SITE_CFG, pv, { api: SITE_CFG.api });
+        window._dashPreview = true;
+      }
+    } catch (e) {}
+  }
   if (!SITE_CFG.api) throw new Error('Dashboard "' + SITE + '" has no API URL in its config.');
   GAS_URL = SITE_CFG.api;
   if (SITE_CFG.title) {
     document.title = SITE_CFG.title;
     const h = document.getElementById('hdrName'); if (h) h.textContent = SITE_CFG.title;
+  }
+  if (window._dashPreview) {
+    const b = document.createElement('span');
+    b.className = 'tag tag-amber'; b.textContent = 'PREVIEW — not live';
+    b.title = 'Showing unsaved panel settings from Hub settings. Copy the site JSON to GitHub to make it live.';
+    const hdr = document.querySelector('header .logo'); if (hdr) hdr.after(b);
   }
 }
 // ── STATE ─────────────────────────────────────────────────────
@@ -1446,6 +1463,7 @@ const DASH_PANEL_TYPES = {
   // GAS returns { kpis:[{ label, value, unit, color }] }  or  { "Label": value, … }
   // or set "items": [{ "label":"Remaining", "key":"remainingWorkHours", "fmt":"hrs", "color":"amber" }]
   kpis(body, data, p) {
+    if (p.path) data = dynGet(data, p.path);
     let items;
     if (Array.isArray(p.items)) items = p.items.map(it => ({ label: it.label || it.key, value: dynGet(data, it.key), fmt: it.fmt, unit: it.unit, color: it.color }));
     else if (Array.isArray(data && data.kpis)) items = data.kpis;
