@@ -119,6 +119,15 @@
           "url": "https://jbbunno.github.io/ShutFeedback/",
           "enabled": true,
           "open": "tab"
+        },
+        {
+          "id": "t1",
+          "title": "Schedule Close out Reports",
+          "desc": "End of Shut Data Review",
+          "icon": "link",
+          "url": "https://schedulerprt.palmcrest.com.au/",
+          "enabled": true,
+          "open": "tab"
         }
       ]
     }
