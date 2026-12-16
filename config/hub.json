@@ -1,4 +1,4 @@
-{
+
   "hubTitle": "Talison Shutdown Hub",
   "subtitle": "Talison Lithium · Shutdown Management Portal",
   "footer": "Powered by PalmCrest Scheduling Solutions",
@@ -17,7 +17,7 @@
         },
         {
           "id": "d2",
-          "title": "CRUSHER 2 Dashboard",
+          "title": "WK51 - TRP Dashboard",
           "desc": "Shutdown KPIs, S-curve and progress reporting",
           "icon": "chart",
           "url": "d2/",
@@ -26,7 +26,7 @@
         },
         {
           "id": "d3",
-          "title": "CRUSHER 3  Dashboard",
+          "title": "WK 51 - TGP Dashboard",
           "desc": "Shutdown KPIs, S-curve and progress reporting",
           "icon": "chart",
           "url": "d3/",
@@ -49,7 +49,7 @@
         },
         {
           "id": "g2",
-          "title": "CRUSHER 2 Gantt",
+          "title": "WK51 - TRP  Gantt",
           "desc": "Interactive WBS Gantt from the live schedule",
           "icon": "gantt",
           "url": "d2/gantt/",
@@ -58,7 +58,7 @@
         },
         {
           "id": "g3",
-          "title": "CRUSHER 3 Gantt",
+          "title": "WK 51 - TGP  Gantt",
           "desc": "Interactive WBS Gantt from the live schedule",
           "icon": "gantt",
           "url": "d3/gantt/",
@@ -81,7 +81,7 @@
         },
         {
           "id": "tv2",
-          "title": "CRUSHER 2  TV Dashboard",
+          "title": "WK51 - TRP  TV  Dashboard",
           "desc": "16:9 format for display screens",
           "icon": "live",
           "url": "d2/?tv=1",
@@ -90,7 +90,7 @@
         },
         {
           "id": "tv3",
-          "title": "CRUSHER 3  TV Dashboard",
+          "title": "WK 51 - TGP  TV  Dashboard",
           "desc": "16:9 format for display screens",
           "icon": "live",
           "url": "d3/?tv=1",
